@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Durexec live demo</title>
+<link rel="stylesheet" href="app.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<div class="shell">
+  <div class="stage">
+    <nav class="tabs" role="tablist" aria-label="Choose an app">
+      <button id="tab-food" type="button" role="tab">🍛 Tiffin Lane <small>Food ordering</small></button>
+      <button id="tab-flight" type="button" role="tab">✈ Skylark <small>Flight booking agent</small></button>
+    </nav>
+
+    <main id="view-food" class="app food">
+      <section class="menu-pane">
+        <header class="brand">
+          <h1>Tiffin Lane</h1>
+          <p>South Indian kitchen · Indiranagar</p>
+        </header>
+        <div id="menu" class="menu"></div>
+        <div id="cart" class="cart"></div>
+        <p id="food-error" class="send-error" role="alert"></p>
+      </section>
+      <section class="track-pane">
+        <div class="pane-head"><h2>Live tracker</h2><div id="food-history" class="chips"></div></div>
+        <div id="tracker" class="tracker" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <main id="view-flight" class="app flight" hidden>
+      <header class="sky">
+        <div><h1>Skylark</h1><p>An AI agent books your flight</p></div>
+        <div id="flight-history" class="chips"></div>
+        <div id="seat-box" class="seat-box"><strong id="seats">–</strong><span>seats really<br>booked</span></div>
+      </header>
+      <div id="thread" class="thread" aria-live="polite"></div>
+      <p id="flight-error" class="send-error" role="alert"></p>
+      <form id="composer" class="composer">
+        <label class="switch"><input id="forget" type="checkbox"> <span>Agent forgets it already booked</span></label>
+        <div class="line">
+          <input id="goal" type="text" maxlength="300" autocomplete="off" placeholder="Book me a flight from Bangalore to Delhi on Friday morning" aria-label="Your travel request">
+          <button id="send" type="submit" class="primary">Send</button>
+        </div>
+      </form>
+    </main>
+  </div>
+
+  <aside class="control">
+    <header><h2>Break things</h2><p>Everything here really happens.</p></header>
+    <section>
+      <h3>Make a step fail</h3>
+      <div id="failures"></div>
+    </section>
+    <section>
+      <h3>Servers</h3>
+      <div id="nodes" class="servers"></div>
+    </section>
+    <section class="feed-section">
+      <h3>What is happening</h3>
+      <ul id="feed" class="feed" aria-live="polite"></ul>
+    </section>
+    <details id="tech">
+      <summary>Technical details</summary>
+      <pre id="tech-body"></pre>
+    </details>
+  </aside>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

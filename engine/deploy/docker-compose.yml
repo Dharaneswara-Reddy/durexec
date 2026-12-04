@@ -46,8 +46,8 @@ x-engine-common: &engine-common
   # Demo-only. config.Validate refuses FAULT_INJECTION=true unless it is set
   # explicitly in the environment (see internal/config/config.go), precisely
   # so this switch can never reach a real deployment by accident. This
-  # compose file is that explicit, deliberate exception: the webui's "fail
-  # this step" admin control (internal/webui) is inert without it.
+  # compose file is that explicit, deliberate exception: the "fail this
+  # step" admin control (POST /v1/admin/fail-step) is inert without it.
   environment: &engine-common-env
     DATABASE_URL: postgres://durexec:durexec@postgres-leader:5432/durexec?sslmode=disable
     # Every node gets the same list; the ring is a pure function of it.
@@ -62,6 +62,11 @@ x-engine-common: &engine-common
     # then falls back to its scripted planner.
     GROQ_API_KEY: "${GROQ_API_KEY:-}"
     GROQ_MODEL: "${GROQ_MODEL:-}"
+    # The demo cluster's duplicate comparator. The engine's own default is
+    # unchanged; set SEMANTIC_FIELDS in the shell to pick another.
+    SEMANTIC_FIELDS: "${SEMANTIC_FIELDS:-generic-v2-places}"
+    # When the check is unsure, hold the step for a person instead of running it.
+    ESCALATION_BLOCKS: "${ESCALATION_BLOCKS:-true}"
   depends_on:
     postgres-leader:
       condition: service_healthy

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -202,8 +203,19 @@ func (a *Activities) SearchFlights(ctx context.Context, raw json.RawMessage) (js
 		"results": []map[string]string{
 			{"flight": "6E-2113", "depart": "07:40", "arrive": "10:25", "fare": "INR 5,420"},
 			{"flight": "AI-503", "depart": "08:15", "arrive": "11:05", "fare": "INR 6,180"},
+			{"flight": "6E-456", "depart": "14:10", "arrive": "16:55", "fare": "INR 5,880"},
+			{"flight": "6E-789", "depart": "18:30", "arrive": "21:15", "fare": "INR 6,450"},
 		},
 	})
+}
+
+var flightNumber = regexp.MustCompile(`\b(?:6E|AI)-\d+\b`)
+
+func bookedFlight(args string) string {
+	if f := flightNumber.FindString(strings.ToUpper(args)); f != "" {
+		return f
+	}
+	return "6E-2113"
 }
 
 // BookFlight is the tool with a real side effect. Every call takes a seat and
@@ -228,7 +240,7 @@ func (a *Activities) BookFlight(ctx context.Context, raw json.RawMessage) (json.
 
 	return encode(map[string]string{
 		"booking_id": booking.BookingID,
-		"flight":     "6E-2113",
+		"flight":     bookedFlight(in.Args),
 		"status":     "CONFIRMED",
 		"itinerary":  in.Args,
 	})
