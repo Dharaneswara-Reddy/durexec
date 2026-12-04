@@ -1,0 +1,300 @@
+% =====================================================================
+%  PROJECT REPORT - Dept. of CSE / AI, Amrita School of Artificial
+%  Intelligence, Bengaluru
+%
+%  Compile with XeLaTeX, twice (table of contents and page references):
+%      xelatex report_template_AIE.tex
+%      xelatex report_template_AIE.tex
+%  On Overleaf: Menu -> Compiler -> XeLaTeX.
+%
+%  Figures are generated, not drawn by hand:
+%      python3 figures/fig_design.py     (architecture and method diagrams)
+%      python3 figures/fig_results.py    (every result figure, read from
+%                                         docs/results/cloud-campaign/)
+% =====================================================================
+\documentclass[12pt]{report}
+
+% ---------------- Page setup -----------------------------------------
+\usepackage[letterpaper,
+            top=1.38in, bottom=1.18in, left=1.58in, right=1.18in,
+            headsep=0.38in, footskip=0.5in]{geometry}
+
+% ---------------- Fonts ----------------------------------------------
+% Body: TeX Gyre Termes (a Times clone). Header/footer: Carlito (metrically
+% identical to Calibri). Both are free and installed with TeX Live.
+\usepackage{fontspec}
+\setmainfont{TeX Gyre Termes}
+\newfontfamily\hffont{Carlito}
+\setmonofont[Scale=0.84]{DejaVu Sans Mono}
+
+% ---------------- Packages -------------------------------------------
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{setspace}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{titletoc}
+\usepackage{enumitem}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{listings}
+\usepackage{etoolbox}
+\usepackage[labelsep=colon]{caption}
+\usepackage[numbers,square,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{wordred}{HTML}{FF0000}
+\newcommand{\red}[1]{\textcolor{wordred}{#1}}
+\newcommand{\cd}[1]{\texttt{\small #1}}
+
+\AtBeginEnvironment{tabular}{\singlespacing}
+\setlength{\emergencystretch}{3em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+
+% Widows and orphans: a single line of a paragraph is never left alone at
+% the top or bottom of a page.
+\widowpenalty=10000
+\clubpenalty=10000
+\raggedbottom
+
+% ---------------- Code listings --------------------------------------
+\lstdefinestyle{report}{
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\bfseries,
+  commentstyle=\itshape,
+  numbers=left, numberstyle=\ttfamily\tiny, numbersep=8pt,
+  frame=lines, framesep=4pt,
+  xleftmargin=16pt, xrightmargin=2pt,
+  breaklines=true, breakatwhitespace=true,
+  showstringspaces=false, tabsize=2,
+  captionpos=t, aboveskip=8pt, belowskip=6pt,
+}
+\lstset{style=report}
+% Ruled tables: a little air between each row and its lines.
+\renewcommand{\arraystretch}{1.1}
+\renewcommand{\lstlistingname}{Listing}
+
+% ---------------- Headers and footers --------------------------------
+\fancypagestyle{front}{%
+  \fancyhf{}
+  \renewcommand{\headrulewidth}{0pt}
+  \fancyfoot[C]{\thepage}}
+\fancypagestyle{main}{%
+  \fancyhf{}
+  \renewcommand{\headrulewidth}{0pt}
+  \fancyhead[L]{\hffont\small\leftmark}
+  \fancyhead[R]{\hffont\small\monthyear}
+  \fancyfoot[L]{\hffont\small\vspace*{\baselineskip}Dept. of CSE, ASAI, Bengaluru}
+  \fancyfoot[R]{\hffont\small Page | \thepage\vspace*{\baselineskip}}}
+\fancypagestyle{plain}{}
+\renewcommand{\chaptermark}[1]{\markboth{#1}{}}
+\renewcommand{\sectionmark}[1]{}
+
+% Every chapter starts on a new page (\clearpage is issued in each chapter
+% file, so no blank page is ever inserted after a short chapter).
+\makeatletter
+\renewcommand{\chapter}{\global\@topnum\z@\@afterindentfalse
+  \secdef\@chapter\@schapter}
+\makeatother
+
+% ---------------- Headings -------------------------------------------
+\titleformat{\chapter}[display]
+  {\normalfont\fontsize{14}{17}\bfseries\centering}
+  {CHAPTER - \thechapter}{6pt}{\MakeUppercase}
+\titlespacing*{\chapter}{0pt}{0pt}{18pt}
+\titleformat{\section}{\normalfont\fontsize{12}{14}\bfseries}{\thesection}{0.6em}{}
+\titlespacing*{\section}{0pt}{12pt}{6pt}
+\titleformat{\subsection}{\normalfont\fontsize{12}{14}\bfseries}{\thesubsection}{0.6em}{}
+\titlespacing*{\subsection}{0pt}{10pt}{4pt}
+\setcounter{secnumdepth}{2}
+\setcounter{tocdepth}{1}
+
+% ---------------- Table of contents ----------------------------------
+\contentsmargin{0.5in}
+\newcommand{\tocdots}{\titlerule*[0.6pc]{.}}
+\titlecontents{chapter}[0pt]{\addvspace{4pt}}
+  {CHAPTER \thecontentslabel\ -- \MakeUppercase}
+  {\hspace*{0.25in}\MakeUppercase}
+  {\tocdots\contentspage}
+\titlecontents{section}[0.95in]{}
+  {\contentslabel{0.45in}}{}
+  {\tocdots\contentspage}
+\titlecontents{figure}[0.55in]{\addvspace{2pt}}
+  {\contentslabel{0.55in}}{}{\tocdots\contentspage}
+\titlecontents{table}[0.55in]{\addvspace{2pt}}
+  {\contentslabel{0.55in}}{}{\tocdots\contentspage}
+\renewcommand{\contentsname}{TABLE OF CONTENTS}
+\renewcommand{\listfigurename}{LIST OF FIGURES}
+\renewcommand{\listtablename}{LIST OF TABLES}
+\renewcommand{\bibname}{REFERENCES}
+
+% ---------------- Captions -------------------------------------------
+\captionsetup[figure]{name=Fig., font=small, labelfont=bf, skip=6pt}
+\captionsetup[table]{name=Table, font=small, labelfont=bf, position=top, skip=6pt}
+
+% ---------------- References -----------------------------------------
+\renewcommand{\bibnumfmt}[1]{[#1]}
+\setlength{\bibsep}{3pt}
+
+\newcommand{\frontchapter}[1]{%
+  \clearpage\phantomsection
+  \addcontentsline{toc}{chapter}{#1}%
+  \chapter*{#1}}
+
+% =====================================================================
+%  DETAILS
+% =====================================================================
+\newcommand{\projecttitle}{Design, Implementation and Cloud Evaluation of a
+  Fault-Tolerant, Horizontally Sharded Durable Execution Engine}
+\newcommand{\monthyear}{December 2026}
+\newcommand{\guidename}{Dr K Dinesh Kumar}
+
+\begin{document}
+
+\addtocontents{toc}{\protect\hfill\textbf{Page No.}\protect\par}
+
+% =====================================================================
+%  TITLE PAGE
+% =====================================================================
+\begin{titlepage}
+\centering
+\vspace*{0.4in}
+{\fontsize{14}{17}\selectfont\bfseries \projecttitle\par}
+\vspace{10pt}
+A PROJECT REPORT\par
+\vspace{10pt}
+{\fontsize{14}{17}\selectfont\bfseries\itshape Submitted by\par}
+\vspace{12pt}
+\begin{tabular}{@{}l@{\hspace{0.45in}}l@{}}
+BL.EN.U4AID23007 & Bandaru Nithin Kumar\\[12pt]
+BL.EN.U4AID23028 & Kuppam Bhargav Reddy\\[12pt]
+BL.EN.U4AID23031 & Muddana Manikanta\\[12pt]
+BL.EN.U4AID23065 & Palle Venkata Dharaneswara Reddy\\
+\end{tabular}\par
+\vspace{16pt}
+{\fontsize{14}{17}\selectfont\bfseries\itshape in partial fulfillment for the award of the degree of\par}
+\vspace{16pt}
+{\fontsize{14}{17}\selectfont\bfseries BACHELOR OF TECHNOLOGY\par}
+\vspace{12pt}
+{\small IN\par}
+\vspace{12pt}
+ARTIFICIAL INTELLIGENCE AND DATA SCIENCE\par
+\vspace{10pt}
+\includegraphics[width=1.6in]{amrita_logo.png}\par
+\vspace{10pt}
+AMRITA SCHOOL OF ARTIFICIAL INTELLIGENCE, BENGALURU\par
+\vspace{10pt}
+{\fontsize{14}{17}\selectfont AMRITA VISHWA VIDYAPEETHAM\par}
+\vspace{10pt}
+BENGALURU 560 035\par
+\vspace{10pt}
+\MakeUppercase{\monthyear}\par
+\end{titlepage}
+
+% =====================================================================
+%  FRONT MATTER
+% =====================================================================
+\pagestyle{front}
+\pagenumbering{roman}
+\setcounter{page}{1}
+
+\frontchapter{ACKNOWLEDGEMENTS}
+\begin{spacing}{1.5}
+\setlength{\parindent}{0.5in}
+\indent The satisfaction that accompanies the successful completion of any
+task would be incomplete without mention of the people who made it possible,
+and whose constant encouragement and guidance have been a source of
+inspiration throughout the course of this project work.
+
+We offer our sincere pranams at the lotus feet of \textbf{``AMMA'', MATA
+AMRITANANDAMAYI DEVI}, who showered her blessing upon us throughout the course
+of this project work.
+
+We owe our gratitude to \textbf{Prof. Manoj P.}, Director, Amrita Vishwa
+Vidyapeetham Bengaluru Campus. We would like to place our heartfelt gratitude
+to \textbf{Dr. Gopalakrishnan E.A.}, Principal, Amrita School of Computing and
+Amrita School of Artificial Intelligence, Bengaluru, for his valuable support
+and inspiration.
+
+It is a great pleasure to express our gratitude and indebtedness to our
+project guide \textbf{\guidename}, Department of Computer Science and
+Engineering, Amrita School of Computing, Bengaluru, for the valuable guidance,
+encouragement, moral support and affection extended to us throughout the
+project work.
+
+We express our gratitude to the project panel members for their suggestions,
+encouragement and moral support during the course of the project, and to all
+faculty members for their academic support. Finally, we are forever grateful
+to our parents, who have loved, supported and encouraged us in all our
+endeavours.
+\end{spacing}
+
+\frontchapter{ABSTRACT}
+\begin{spacing}{1.5}
+A long-running workflow, such as an order, a payment or a multi-step software
+agent, changes the state of several external services, and a crash part way
+through it either loses paid-for work or repeats work that must not happen
+twice. Durable execution engines prevent this by journalling every workflow
+decision and recovering by deterministic replay, but production engines depend
+on four to six infrastructure services. This report presents \emph{durexec}, a
+durable execution engine in Go whose only dependency is PostgreSQL. Workflows
+are hashed to a fixed set of shards; each shard is owned through a lease held
+in a database row, and a fencing token re-checked inside every write
+transaction stops a node that has lost its lease from committing. A journalled
+semantic check lets the engine recognise a reworded retry of an action already
+taken by a language-model agent. On Amazon EKS with three engine nodes and one
+PostgreSQL host, a closed-loop workload reached 131 workflows per second at a
+99th-percentile latency of 3.1~s, limited by database CPU, and the sustainable
+open-loop rate was about 100 workflows per second; extra replicas gave no gain
+while the database was the bottleneck. In sixteen fault-injection trials,
+covering engine termination, a 35~s process freeze, loss of database
+connections, a node drain and a database reboot, every accepted workflow
+completed, no journal invariant was violated and every write by a stale owner
+was rejected; 172,280 runs of six mixed workflow types, under a process kill and
+a freeze, showed no journal violation. Across forty kinds of task, embedding
+similarity and a one-domain field reader each suppressed a quarter or more of
+distinct actions, whereas a model-free pairwise comparator caught about half
+of the reworded repeats and wrongly suppressed 2--3\% on task kinds it had
+never seen.
+
+\vspace{4pt}
+\textbf{Keywords:} durable execution, event sourcing, deterministic replay,
+leases, fencing tokens, sharding, fault tolerance, PostgreSQL.
+\end{spacing}
+
+\clearpage
+{\setstretch{1.1}\tableofcontents}
+
+\clearpage\phantomsection
+\addcontentsline{toc}{chapter}{LIST OF FIGURES}
+\listoffigures
+
+\clearpage\phantomsection
+\addcontentsline{toc}{chapter}{LIST OF TABLES}
+\listoftables
+
+% =====================================================================
+%  MAIN CHAPTERS
+% =====================================================================
+\clearpage
+\pagestyle{main}
+\pagenumbering{arabic}
+\setcounter{page}{1}
+\onehalfspacing
+
+\InputIfFileExists{parts/ch1}{}{}
+\InputIfFileExists{parts/ch2}{}{}
+\InputIfFileExists{parts/ch3}{}{}
+\InputIfFileExists{parts/ch4}{}{}
+\InputIfFileExists{parts/ch5}{}{}
+\InputIfFileExists{parts/ch6}{}{}
+\InputIfFileExists{parts/ch7}{}{}
+\InputIfFileExists{parts/ch8}{}{}
+
+\input{parts/refs}
+
+\end{document}

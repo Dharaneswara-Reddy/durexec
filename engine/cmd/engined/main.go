@@ -45,10 +45,12 @@ import (
 	"github.com/dharaneswar339/durexec/app/agent"
 	"github.com/dharaneswar339/durexec/app/agent/llm"
 	"github.com/dharaneswar339/durexec/app/delivery"
+	"github.com/dharaneswar339/durexec/app/mixed"
 	"github.com/dharaneswar339/durexec/internal/activity"
 	"github.com/dharaneswar339/durexec/internal/api"
 	"github.com/dharaneswar339/durexec/internal/config"
 	"github.com/dharaneswar339/durexec/internal/core"
+	"github.com/dharaneswar339/durexec/internal/evalcorpus"
 	"github.com/dharaneswar339/durexec/internal/eventlog"
 	"github.com/dharaneswar339/durexec/internal/extsim"
 	"github.com/dharaneswar339/durexec/internal/faultinj"
@@ -59,7 +61,6 @@ import (
 	"github.com/dharaneswar339/durexec/internal/shard"
 	"github.com/dharaneswar339/durexec/internal/taskq"
 	"github.com/dharaneswar339/durexec/internal/timers"
-	"github.com/dharaneswar339/durexec/internal/webui"
 	"github.com/dharaneswar339/durexec/internal/workflow"
 )
 
@@ -288,10 +289,30 @@ func run() error {
 	// recover. An activity whose intent it cannot read falls back to the
 	// pure-semantic comparison and journals that it did — see
 	// internal/idem/semantic/hybrid.go.
-	if cfg.SemanticHybrid {
+	switch cfg.SemanticFields {
+	case "generic-v2":
+		checker.Pairwise = semantic.GenericV2Compare
+		log.Info(ctx, "semantic dedup: generic-v2 pairwise comparator enabled", "places", false)
+	case "generic-v2-places":
+		checker.Pairwise = semantic.GenericV2PlacesCompare
+		log.Info(ctx, "semantic dedup: generic-v2 pairwise comparator enabled", "places", true)
+	}
+	if cfg.SemanticHybrid && checker.Pairwise == nil {
 		checker.Fields = semantic.ItineraryFields
+		fields := "itinerary (route, when, daypart, pax)"
+		if cfg.SemanticFields == "generic" {
+			checker.Fields = semantic.GenericFields
+			fields = "generic (value shapes, any domain)"
+		}
+		if cfg.SemanticGate == "neutral" {
+			checker.GateMode = semantic.GateNeutral
+			checker.MinAgreeing = 1
+		}
+		checker.GateOnly = cfg.SemanticGateOnly
 		log.Info(ctx, "semantic dedup: hybrid comparator enabled",
-			"deciding_fields", "route, when, daypart, pax",
+			"deciding_fields", fields,
+			"gate", checker.GateMode.String(),
+			"gate_only", checker.GateOnly,
 			"note", "similarity is consulted only for the free text around those fields")
 	}
 
@@ -483,20 +504,9 @@ func run() error {
 		Clock:    core.SystemClock{},
 	})
 
-	// The API owns its own routes; the dashboard takes whatever is left. Go's
-	// ServeMux matches the longest registered pattern, so the explicit API
-	// prefixes win and "/" falls through to the embedded page. Serving both
-	// from one mux is not cosmetic — the dashboard calls the API with relative
-	// URLs, so they have to share an origin or every fetch is a CORS failure.
-	root := http.NewServeMux()
-	root.Handle("/v1/", server.Handler())
-	root.Handle("/healthz", server.Handler())
-	root.Handle("/metrics", server.Handler())
-	root.Handle("/", webui.Handler())
-
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           root,
+		Handler:           server.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -919,6 +929,19 @@ func registerActivities(r *activity.Registry, faults *faultinj.Injector) (intent
 			renderers[reg.Type] = reg.IntentText
 		}
 	}
+	for _, reg := range mixed.Registrations(evalcorpus.AgentTools()) {
+		if err := r.Register(activity.Definition{
+			Name:  reg.Type,
+			Fn:    reg.Fn,
+			Mode:  reg.Mode,
+			Retry: reg.Retry,
+		}); err != nil {
+			return nil, err
+		}
+		if reg.IntentText != nil {
+			renderers[reg.Type] = reg.IntentText
+		}
+	}
 	return renderers, nil
 }
 
@@ -944,30 +967,39 @@ func deliveryCompensation(activityType string) string {
 
 // demoPlanner stands in for the language model.
 //
-// A real deployment passes a model-backed planner. This one is a fixed
-// three-step script — search, book, done — so the binary can be started and
-// driven with nothing else running. It is stateless and derives its answer
-// purely from the step number it is given, which matters: the planner is
-// called from an activity, the activity's result is journaled, and a planner
-// that remembered how many times it had been called would give a different
-// answer to a replayed run than to the original one.
+// A real deployment passes a model-backed planner. This one is a fixed script —
+// search, book, done — so the binary can be started and driven with nothing
+// else running. It is stateless and derives its answer purely from its
+// PlanInput, which matters: the planner is called from an activity, the
+// activity's result is journaled, and a planner that remembered how many times
+// it had been called would give a different answer to a replayed run than to
+// the original one.
 type demoPlanner struct{}
 
 func (demoPlanner) Plan(_ context.Context, in agent.PlanInput) (agent.Plan, error) {
-	switch in.Step {
-	case 0:
+	done := map[string]bool{}
+	for _, turn := range in.Transcript {
+		done[turn.Call.Tool] = true
+	}
+	switch {
+	case in.Step == 0:
 		return agent.Plan{
 			Step:    in.Step,
 			Thought: "I need to find a flight that matches what the user asked for.",
 			Tool:    agent.ActivitySearchFlights,
 			Args:    in.Goal,
 		}, nil
-	case 1:
+	case !done[agent.ActivityBookFlight]:
+		args := in.Goal
+		// Past step 1 with no booking in sight means it was forgotten.
+		if in.Step > 1 {
+			args = "Reserve a seat for this request: " + in.Goal
+		}
 		return agent.Plan{
 			Step:    in.Step,
 			Thought: "A suitable flight was found. Book it.",
 			Tool:    agent.ActivityBookFlight,
-			Args:    in.Goal,
+			Args:    args,
 		}, nil
 	default:
 		return agent.Plan{

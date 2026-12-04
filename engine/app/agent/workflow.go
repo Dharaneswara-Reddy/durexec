@@ -87,6 +87,10 @@ type Request struct {
 
 	// MaxIterations bounds the plan/tool loop; zero means DefaultMaxIterations.
 	MaxIterations int `json:"max_iterations,omitempty"`
+
+	// ForgetAfterBooking hides the first completed booking from later planning
+	// calls, so the planner asks to book again in its own words.
+	ForgetAfterBooking bool `json:"forget_after_booking,omitempty"`
 }
 
 // ToolCall is one tool invocation. Args is deliberately a plain string: it is
@@ -174,7 +178,8 @@ func Run(ctx Ctx, req Request) (Result, error) {
 	}
 
 	res := Result{RequestID: req.RequestID}
-	var transcript []Turn
+	var transcript, recalled []Turn
+	forgot := false
 	var answer string
 	finished := false
 
@@ -185,7 +190,7 @@ func Run(ctx Ctx, req Request) (Result, error) {
 		if err := call(ctx, ActivityPlan, PlanInput{
 			Goal:       req.Goal,
 			Step:       step,
-			Transcript: transcript,
+			Transcript: recalled,
 		}, &plan); err != nil {
 			return res, err
 		}
@@ -207,12 +212,18 @@ func Run(ctx Ctx, req Request) (Result, error) {
 			return res, err
 		}
 
-		transcript = append(transcript, Turn{
+		turn := Turn{
 			Step:        step,
 			Thought:     plan.Thought,
 			Call:        ToolCall{Tool: plan.Tool, Args: plan.Args},
 			Observation: observation,
-		})
+		}
+		transcript = append(transcript, turn)
+		if req.ForgetAfterBooking && !forgot && plan.Tool == ActivityBookFlight {
+			forgot = true
+			continue
+		}
+		recalled = append(recalled, turn)
 	}
 
 	res.Transcript = transcript

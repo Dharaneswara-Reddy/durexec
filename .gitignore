@@ -37,8 +37,29 @@ CLAUDE.md
 engine/fieldeval
 
 
-Report_Template_AIDS_LaTeX
+# Report: sources, figures and the compiled PDF are tracked; LaTeX and Python
+# build artefacts are not.
+Report_Template_AIDS_LaTeX/*.aux
+Report_Template_AIDS_LaTeX/*.log
+Report_Template_AIDS_LaTeX/*.toc
+Report_Template_AIDS_LaTeX/*.lof
+Report_Template_AIDS_LaTeX/*.lot
+Report_Template_AIDS_LaTeX/*.out
+Report_Template_AIDS_LaTeX/*.orig
+Report_Template_AIDS_LaTeX/**/__pycache__/
+Report_Template_AIDS_LaTeX/**/.ruff_cache/
 
-# Documentation and collected evidence stay local to this machine.
-docs/
-engine/docs/
+
+# Raw kubelet samples are committed gzipped (*.jsonl.gz); originals stay in S3.
+docs/results/cloud-campaign/**/*.jsonl
+docs/results/cloud/**/*.jsonl
+# Collector archives live in S3; bundles no longer copy raw runs (manifest instead).
+docs/results/cloud/*.tar.gz
+docs/results/cloud/*/51-raw/
+docs/results/cloud/*/52-campaign-raw/
+# Bulky raw samples of mixed-workload points; the reduced files are committed
+# and the raw ones are kept in the campaign S3 bucket.
+docs/results/cloud-campaign/mixload/*/20-kubelet-samples.jsonl
+docs/results/cloud-campaign/mixload/*/39-metrics-before-*.txt
+docs/results/cloud-campaign/mixload/*/40-metrics-*.txt
+docs/results/cloud-campaign/mixload/*/12-pgstat-during.txt

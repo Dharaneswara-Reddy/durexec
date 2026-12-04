@@ -41,7 +41,7 @@ EXPERIMENT_ENDPOINT ?= http://localhost:8000/embed
 RESTORE ?= 1
 
 .PHONY: up down logs migrate test test-integration test-race test-inventory vet fmt lint build kill-owner demo verify \
-	check-replication promote-drill embedder-logs experiment
+	check-replication promote-drill embedder-logs experiment demo-site
 
 ## up: build and start the demonstration cluster (3 engine nodes, leader +
 ## standby Postgres, Prometheus, Grafana), waiting for every healthcheck.
@@ -202,6 +202,11 @@ demo:
 	done; \
 	echo "demo: did not reach a terminal state in 60s — check \`make logs\`"; \
 	exit 1
+
+## demo-site: serve the food-ordering and flight-booking demo website on
+## http://127.0.0.1:8090 against the running cluster.
+demo-site:
+	go run ./cmd/demoweb
 
 ## verify: run the duplicate-event safety assertion against DATABASE_URL.
 ## Fails the build (non-zero exit) if any (shard_id, workflow_id, run_id,

@@ -294,9 +294,7 @@ func (s *Server) metricsHandler() http.Handler {
 // free to apply its own heuristics: it may reuse an earlier reply to
 // GET /v1/workflows without asking the engine again. The dashboard polls those
 // endpoints to show live state, so a cached reply is not a stale optimisation
-// but a wrong answer — it showed workflows that had already been deleted. The
-// dashboard page itself is covered too, so a rebuilt UI is picked up on reload
-// rather than needing a forced refresh.
+// but a wrong answer — it showed workflows that had already been deleted.
 func (s *Server) withNoStore(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store, must-revalidate")

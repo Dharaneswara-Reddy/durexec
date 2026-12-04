@@ -1,0 +1,236 @@
+% =====================================================================
+%  CHAPTER 5 - IMPLEMENTATION
+% =====================================================================
+\clearpage
+\chapter{Implementation}
+
+The engine was implemented in Go~1.25 as a single binary, \cd{engined}, of
+about 43,000 lines of non-test code, together with roughly 23,000 lines of
+tests. This chapter describes the structure of the code and the parts of the
+implementation where the details matter for correctness or performance. The
+design that the code realises was given in Chapter~4 and is not repeated.
+
+\section{Code Organisation}
+
+Table~\ref{tab:packages} lists the main packages. Dependencies point
+downwards: \cd{core} defines the event types, identifiers and interfaces and
+imports nothing from the engine, and the storage packages depend only on
+\cd{core} and the PostgreSQL driver. The runtime package wires the pieces
+together, and \cd{cmd/engined} builds the process from configuration.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Main packages of the engine}
+  \label{tab:packages}
+  \small
+  \begin{tabular}{|p{1.18in}|p{0.52in}|p{3.49in}|}
+    \hline
+    \textbf{Package} & \textbf{Lines} & \textbf{Responsibility} \\
+    \hline
+    \cd{core} & 625 & Event types, identifiers, decision and store interfaces \\
+    \hline
+    \cd{eventlog} & 1,005 & Reading histories; the fenced decision commit \\
+    \hline
+    \cd{taskq} & 1,002 & Durable task queue: poll, lock, heartbeat, complete,
+      retry \\
+    \hline
+    \cd{lease} & 789 & Lease store and the ownership state machine \\
+    \hline
+    \cd{shard} & 275 & Workflow-to-shard hash and the consistent-hash ring \\
+    \hline
+    \cd{timers} & 264 & Durable timers and the due-timer scanner \\
+    \hline
+    \cd{workflow} & 1,644 & Workflow context, replay by program order,
+      cooperative dispatcher \\
+    \hline
+    \cd{activity} & 729 & Activity registry, retry policy, deduplication keys \\
+    \hline
+    \cd{saga} & 202 & Compensation stack \\
+    \hline
+    \cd{idem} & 4,705 & Exact, semantic, hybrid and generic-v2 deduplication,
+      embedder client, WordNet lexicon \\
+    \hline
+    \cd{runtime} & 2,954 & Workflow, activity and timer workers; per-shard
+      worker pools \\
+    \hline
+    \cd{api} & 1,959 & HTTP API, error mapping, request routing \\
+    \hline
+    \cd{obs} & 444 & Prometheus metrics and structured logging \\
+    \hline
+    \cd{faultinj} & 364 & Named crash points for tests \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\section{The Fenced Commit}
+
+All writes produced by one workflow task are made by a single function,
+\cd{CommitDecision}, in one transaction. Its first statement is
+
+\begin{lstlisting}[caption={Fencing check at the start of every commit},
+  label={lst:verify}]
+SELECT fencing_token FROM shard_leases WHERE shard_id = $1 FOR UPDATE
+\end{lstlisting}
+
+\noindent and the function returns a \cd{NotOwner} error, after rolling back,
+if the value differs from the token held by the caller. The remaining steps
+follow the order given in Section~4.2.2. Placing the start of a new run
+after the fencing check was a deliberate change made during development: in
+an earlier version the insert into \cd{executions} for a start was performed
+outside the fenced transaction, so a node that had lost a shard could still
+admit new runs to it. The same pattern, a token check under a row lock in the
+writing transaction, is used by the timer scanner and by the signal path.
+
+\section{Task Queue}
+
+Each worker polls one owned shard at a time with a query that selects one
+ready row and locks it in the same statement:
+
+\begin{lstlisting}[caption={Task poll (simplified)}, label={lst:poll}]
+WITH pick AS (
+  SELECT shard_id, task_id FROM tasks
+   WHERE shard_id = $1 AND task_type = $2 AND ready_at <= now()
+   ORDER BY shard_id, task_type, ready_at
+   FOR UPDATE SKIP LOCKED LIMIT 1)
+UPDATE tasks t
+   SET locked_until = now() + $3::interval,
+       lock_token = gen_random_uuid(), attempt = t.attempt + 1
+  FROM pick p
+ WHERE t.shard_id = p.shard_id AND t.task_id = p.task_id
+RETURNING t.*
+\end{lstlisting}
+
+\noindent Here \cd{ready\_at} stands for the later of the visibility time and
+the lock expiry.
+A partial index on ready tasks, added in the second migration, keeps the
+inner query to an index scan. Completion and failure are accepted only with
+the lock token issued by the poll, so a worker whose lock has expired and
+whose task has been given to another worker cannot complete it. Idle workers
+back off between polls; Chapter~7 shows that this polling is the dominant
+database load on an idle cluster and that it sets part of the latency floor.
+
+\section{Lease Manager}
+
+The ownership policy is written as two pure functions. \cd{Decide} takes the
+remembered state of one shard and the current time and returns one action:
+acquire, renew, declare lost or do nothing. \cd{Apply} takes the outcome of
+the database call and returns the new state. Neither function touches the
+database or a clock, so all combinations of late renewals, failed queries and
+expired leases are covered by table-driven unit tests that run in
+microseconds. Two rules in these functions matter for safety. Expiry is
+checked before renewal, so a node never renews a lease that has already
+lapsed. A renewal that fails because the database is unreachable does not
+advance the time of the last successful renewal, so if the failure persists
+the node gives up the shard on its own. The loop that calls these functions
+runs every renewal interval and calls back into the runtime to start or stop
+the shard's workers.
+
+\section{Workflow Execution}
+
+Each workflow task runs the workflow function in a goroutine controlled by a
+dispatcher. When the function calls \cd{Get} on a future that has no recorded
+result, the goroutine hands control back and is then discarded; the run will
+be re-executed from the start on its next task. This keeps the runtime free of
+long-lived per-run goroutines, so a run sleeping for a week costs one row in
+\cd{timers} and nothing in memory. The context counts calls in program order
+and, on each call, compares the requested command with the event recorded at
+that position; a mismatch fails the run with a non-determinism error that
+names the position, the recorded command and the requested one.
+
+\section{Semantic Deduplication}
+
+The semantic checker renders each call's arguments as one intent sentence,
+compares it with the intents of completed calls of the same activity type in
+the same run, and journals its verdict as a \cd{SemanticDedupEvaluated}
+event before any command is issued. Three comparators can answer the
+question. The \emph{semantic} comparator embeds the whole sentence and
+applies the two thresholds. The \emph{hybrid} comparator compares deciding
+fields exactly and uses similarity only for the rest; its only field reader
+understood flight bookings. The third, \emph{generic-v2}, was written when
+the evaluation of Chapter~7 showed that neither of the first two works
+across kinds of task, and is selected with \cd{SEMANTIC\_FIELDS}.
+
+Generic-v2 compares the two sentences with each other rather than extracting
+a fixed schema from each. Typed values are recognised by their form and
+normalised: amounts with their currency, counts and measures with units,
+dates in several notations, weekdays and ``next'' or ``a week on''
+shifts, clock times and parts of the day, durations, identifiers, e-mail and
+host addresses, IP addresses and versions. Two values of one kind that
+differ make the pair distinct, and so does an ``X to Y'' pair whose ends
+are reversed. The remaining content words are matched through Princeton
+WordNet~3.0 synonyms, through abbreviations (``BLR'' and ``Bangalore'',
+``INFY'' and ``Infosys'') and through clipped forms (``prod'' and
+``production''); an optional table built from public airport data adds
+code-to-city aliases such as ``MAA'' and ``Chennai''. The rule that decides
+is containment: a repeat may add words, but it may not replace any, and a
+value stated on only one side escalates instead of matching. The comparator
+uses no embedding model and no per-domain vocabulary, and the WordNet
+lexicon (680\,KB) is embedded in the binary, so a verdict is deterministic
+and takes well under a millisecond.
+
+\section{API, Routing and Observability}
+
+The HTTP API (Table~\ref{tab:api}) is served by every node. A request for a
+run on a shard the node does not own is forwarded to the owner, which
+re-checks its fencing token at the write as always; while a shard has no
+owner the request is answered with HTTP~409 \cd{NotOwner} and the client
+retries. Every node exports
+Prometheus metrics for task latencies, commits, lease transitions, fencing
+rejections, deduplication verdicts and connection-pool use, and writes
+structured JSON logs. The fencing-rejection counter is the one used in
+Chapter~7 to count stale writes.
+
+\begin{table}[htbp]
+  \centering
+  \caption{HTTP API}
+  \label{tab:api}
+  \small
+  \begin{tabular}{|p{2.54in}|p{2.83in}|}
+    \hline
+    \textbf{Endpoint} & \textbf{Purpose} \\
+    \hline
+    \cd{POST /v1/workflows} & Start a run (idempotent on identifier) \\
+    \hline
+    \cd{GET /v1/workflows/\{id\}} & Status of a run \\
+    \hline
+    \cd{GET /v1/workflows/\{id\}/history} & Event history of a run \\
+    \hline
+    \cd{POST /v1/workflows/\{id\}/signals} & Send a named signal \\
+    \hline
+    \cd{POST /v1/workflows/\{id\}/cancel} & Request cancellation \\
+    \hline
+    \cd{GET /v1/shards} & Current lease table \\
+    \hline
+    \cd{GET /v1/dedup/verdicts} & Recorded semantic verdicts \\
+    \hline
+    \cd{GET /healthz}, \cd{GET /metrics} & Liveness and metrics \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\section{Demonstration Applications and Workload Shapes}
+
+The food-delivery order is a saga of four steps, \cd{ChargePayment},
+\cd{ReserveInventory}, \cd{NotifyRestaurant} and \cd{DispatchDriver}, the
+first three with compensations, and a durable timer for the preparation
+time. Every step has a natural exact key, so it uses no semantic check. The
+travel agent plans flight bookings with a recorded fixture or a live language
+model and reproduces the double-booking case of Section~1.2.3.
+
+Five further workflow types were added so that the engine could be measured
+with work of different shapes at once: \cd{MixPipeline}, a chain of 20
+activities; \cd{MixFanOut}, eight activities started together and then
+joined; \cd{MixApproval}, which waits for an approval signal from outside;
+\cd{MixRetry}, whose activities fail twice before succeeding; and
+\cd{DomainAgent}, which executes a planned action, re-plans, and issues the
+action again in other words for any of 31 kinds of task. A load tool,
+\cd{mixload}, drives any weighted mix of the six types and, for each
+\cd{DomainAgent} run, reads the engine's journalled verdict and counts how
+many times the action really executed.
+
+\section{Deployment}
+
+The binary ships as one container image. On Kubernetes it runs as a
+StatefulSet, so each pod's stable name is its node identifier on the ring,
+with one engine per node; the AWS environment of Chapter~6 contains no
+broker, cache or coordination service.

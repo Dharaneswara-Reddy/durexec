@@ -425,7 +425,7 @@ func (p *GroqPlanner) userPrompt(in agent.PlanInput) string {
 	b.WriteString("What has happened so far:\n")
 	for _, t := range in.Transcript {
 		fmt.Fprintf(&b, "- called %s with %q, result: %s\n",
-			t.Call.Tool, t.Call.Args, truncate(string(t.Observation), 200))
+			t.Call.Tool, t.Call.Args, truncate(string(t.Observation), 800))
 	}
 	b.WriteString("\nDecide the next step.\n")
 	return b.String()
