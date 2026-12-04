@@ -43,12 +43,10 @@ make demo    # places one food-delivery order and prints its status
              # until it finishes
 ```
 
-Then open **http://localhost:8081/** — the built-in web dashboard. It also
-answers on 8082 and 8083 (one port per node); any of the three shows the
-whole cluster. From there you can place orders, watch them run, read a
-workflow's event history, see which node owns which shard and how many each
-one holds, look at the semantic-deduplication audit trail, and arm a
-deliberate failure.
+Then run `make demo-site` and open **http://127.0.0.1:8090/** — the demo
+website. From there you can place food orders and book flights, watch each
+step happen, make a step fail, and crash, freeze or restart any of the three
+nodes.
 
 Grafana is at **http://localhost:3000** (`admin` / `admin`, or continue as a
 viewer) with a dashboard already wired to Prometheus, which is at
@@ -76,7 +74,6 @@ if you want a completely clean slate).
 | `internal/api` | The HTTP front door: routing, request/response shapes, error mapping. |
 | `internal/config` | Loads and validates settings from the environment (see the table below). |
 | `internal/obs` | Prometheus metrics and structured logging. |
-| `internal/webui` | The single-file dashboard described above, embedded into the binary with `go:embed`. |
 | `internal/bench` | The in-memory performance harness for the design document's two latency requirements (replay time, added dedup latency). No database or network involved. |
 | `app/delivery` | The first demonstration workflow: an ordinary food-delivery saga, where every step has a natural exact idempotency key. |
 | `app/agent` | The second demonstration workflow: a travel-booking agent whose tool calls come from a language model, so arguments are English sentences — the case that needs semantic deduplication, not just exact matching. |
@@ -90,7 +87,7 @@ file is the source of truth if this table and the code ever disagree.
 |---|---|---|
 | `NODE_ID` | the container hostname | The name this node claims shard leases under. Two nodes sharing one name would each believe they own the other's shards, so it must be unique per node. |
 | `CLUSTER_NODES` | just this node | Comma-separated list of every node id in the cluster, including this one. The consistent hash ring is built from this exact list, so **every node must be given the same list** — a node left off it is never assigned work. |
-| `LISTEN_ADDR` | `:8080` | The address the HTTP API (and the dashboard) listens on. |
+| `LISTEN_ADDR` | `:8080` | The address the HTTP API listens on. |
 | `DATABASE_URL` | *(required)* | The Postgres connection the event log, leases and task queue all live in. The process refuses to start without it. |
 | `SHARD_COUNT` | `16` | The fixed number of partitions the whole keyspace is split into. Changing it re-maps every workflow to a different shard, so it should not change after data exists. |
 | `LEASE_TTL` | `10s` | How long a shard lease survives without renewal — also the worst-case time a shard sits unowned after its node dies. |
@@ -116,13 +113,11 @@ by hand so you can watch it happen.
    curl -s http://localhost:8081/healthz
    ```
 
-2. **Send it some work.** Run `make demo` a few times, or open
-   http://localhost:8081 and place a few orders from the form. Give at least
-   one order a longer prep time (the "Prep time" field) so it is still
-   running when you do the next step.
+2. **Send it some work.** Run `make demo` a few times, or run
+   `make demo-site` and place a few orders at http://127.0.0.1:8090, so some
+   are still running when you do the next step.
 
-3. **Watch who owns shard 2.** Either read it straight off the dashboard's
-   "Shard ownership" card, or:
+3. **Watch who owns shard 2.** Run:
    ```sh
    curl -s http://localhost:8081/v1/shards | jq '.shards[] | select(.shard_id==2)'
    ```
@@ -139,8 +134,8 @@ by hand so you can watch it happen.
 
 5. **Watch ownership move and the fencing token climb.** `LEASE_TTL` is 10
    seconds, so within roughly that long another node takes the shard over.
-   The dashboard's shard table flashes the row when the token changes; from
-   the command line:
+   From the command
+   line:
    ```sh
    watch -n1 'curl -s http://localhost:8082/v1/shards | jq ".shards[] | select(.shard_id==2)"'
    ```
@@ -151,7 +146,7 @@ by hand so you can watch it happen.
    same event.
 
 6. **Confirm the in-flight workflow still finished.** Check its status on the
-   dashboard or with `curl .../v1/workflows/<id>`; it should reach
+   demo website or with `curl .../v1/workflows/<id>`; it should reach
    `COMPLETED` (or a deliberate `FAILED`/`COMPENSATING_FAILED` if you armed a
    non-retryable failure) even though the node that started it is gone.
 
@@ -194,18 +189,3 @@ by hand so you can watch it happen.
   together stop a *second* node from repeating the effect — but it cannot
   promise the effect itself happens exactly once, only that it is recorded
   at most once and resumed correctly either way.
-
-## Integrator note
-
-`internal/webui` builds the dashboard as a plain `http.Handler`:
-
-```go
-import "github.com/dharaneswar339/durexec/internal/webui"
-
-mux.Handle("/", webui.Handler())
-```
-
-It only answers `/` and `/index.html`; mounting it at the root of the same
-mux as the API's `/v1/*`, `/healthz` and `/metrics` routes is safe and is
-what the dashboard's own JavaScript assumes (it calls the API with relative
-paths, so it must be served from the same origin as the API).

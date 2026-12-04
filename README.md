@@ -53,7 +53,7 @@ make kill-owner # kill the node owning a shard and watch another take over
 make verify    # assert no duplicate events were written
 ```
 
-The dashboard is at <http://localhost:8081/>.
+For the demo website, run `make demo-site` in `engine/` and open <http://127.0.0.1:8090/>.
 
 ## How it works
 

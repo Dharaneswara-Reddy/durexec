@@ -36,7 +36,7 @@ x-engine-common: &engine-common
     LEASE_RENEW: 3s
     LISTEN_ADDR: ":8080"
     # Default OFF, unlike deploy/docker-compose.yml which hard-codes "true"
-    # for the webui's demo controls. config.Validate refuses to honour
+    # for the demo's failure controls. config.Validate refuses to honour
     # FAULT_CRASH_AT unless FAULT_INJECTION was explicitly true in the
     # environment, so a crash boundary cannot be armed by accident here. The
     # acceptance suite turns it on for one named scenario and turns it back
